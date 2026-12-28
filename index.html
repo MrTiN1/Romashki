@@ -1,0 +1,163 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>для тебя</title>
+<style>*{margin:0}body{background:#fff;overflow:hidden}canvas{display:block;width:100vw;height:100dvh;touch-action:none}</style>
+<canvas aria-label="Ромашка из слов люблю. Коснись цветка, чтобы рассыпать его на пыль."></canvas>
+<script src="https://telegram.org/js/telegram-web-app.js" defer></script>
+<script>
+addEventListener("DOMContentLoaded",()=>{const app=window.Telegram?.WebApp;if(app){app.ready();app.expand()}});
+const cv=document.querySelector('canvas'),c=cv.getContext('2d',{alpha:false}),{sin,cos,PI,pow,sqrt}=Math;
+function layer(w,h){let a=document.createElement('canvas');a.width=w;a.height=h;return a.getContext('2d',{willReadFrequently:true})}
+let H,W,Y,S,hide=false,start=performance.now(),angle=0,held=null;
+function size(){S=Math.min(innerWidth/512,innerHeight/800);W=innerWidth/S;H=innerHeight/S;Y=H*.39;let k=Math.min(3,devicePixelRatio*S,2200/H);cv.width=Math.round(W*k);cv.height=Math.round(H*k);c.setTransform(k,0,0,k,0,0)}
+size();onresize=size;
+const m=layer(180,120),a=layer(6*16,64*20),fade=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x)};
+a.font='bold 19px DejaVu Sans Mono,monospace';a.textAlign='center';
+for(let j=0;j<64;j++){
+ let l=j%32/31;
+ a.fillStyle=j<32?'rgb('+(52+130*l)+','+(64+126*l)+','+(83+120*l)+')':'rgb('+(139+116*l)+','+(62+157*l)+','+(4+62*l)+')';
+ [...'люблю·'].forEach((ch,i)=>a.fillText(ch,i*16+8,j*20+15,15))
+}
+let seed=31;function rand(){seed=seed*16807%2147483647;return seed/2147483647}
+const noise=Array.from({length:21600},()=>[rand(),rand(),rand(),rand()]);
+function flower(t,b){
+ m.setTransform(180/520,0,0,120/520,90,60);m.clearRect(-260,-260,520,520);
+ let A=.41*sin(t*.89)+.14,B=.39*cos(t*.81),R=angle+.24*t+.15*sin(t),sa=sin(A),ca=cos(A),sb=sin(B),cb=cos(B);
+ function project(x,y,z){let v=y*ca-z*sa,d=y*sa+z*ca,u=x*cb+d*sb,k=930/(930-d*cb+x*sb);return [u*k,v*k]}
+ let petals=[],edges=[],disc=[];
+ for(let i=0;i<14;i++){
+ let p=R+i*PI/7+.031*sin(13*i),f=fade((b-.08*sin(i*7)-.035*(i%2))/.91),L=(181+9*cos(5*i)-9*(i%2))*f;
+ petals.push({p,i,L,f,z:sin(p)*sa-cos(p)*sb+(i%2)*.7})
+ }
+ petals.sort((x,y)=>x.z-y.z);
+ for(let {p,i,L,f} of petals){
+ let x=cos(p),y=sin(p),prev,left=[],right=[];
+ for(let j=0;j<=32;j++){
+ let u=j/32,w=(28+2*sin(i*17))*pow(Math.max(0,sin(PI*u)),.39)*(.51+.65*u)*f;
+ let r=23+L*u,h=12+u*(24*sin(i*5)+23*(i%2))+28*sin(PI*u)+92*(1-f)*u+7*sin(t*2+i)*u*u;
+ let row=[];
+ for(let q=0;q<=10;q++){
+ let v=q/5-1,d=v*w+9*sin(i)*u*u,pt=project(x*r-y*d,y*r+x*d,h+w*(.38*v*v+.23*v*sin(i+t)+.06*cos(v*9))-4*cos(v*6)*u**8);
+ row.push(pt);
+ if(j&&q){
+ let s=v-.1,light=.52-.23*(x+y)+.21*cos(6*s+2*u+i)+.17*cos(8*u+i+t)+.17*sin(t*1.6+i)+.25*s*s;
+ let val=(.28+.72*sin(PI*u*.8))*light+.13*(i%2);
+ if(q==1||q==10||j==32)val=.22+.12*sin(i+u*5);
+ m.fillStyle='rgb('+Math.min(255,Math.max(29,245*val))+',0,0)';m.strokeStyle=m.fillStyle;m.lineWidth=1.65;
+ m.beginPath();m.moveTo(...prev[q-1]);m.lineTo(...prev[q]);m.lineTo(...pt);m.lineTo(...row[q-1]);m.closePath();m.fill();m.stroke()
+ }
+ }
+ left.push(row[0]);right.push(row[10]);prev=row
+ }
+ edges.push(left.concat(right.reverse()))
+ }
+ for(let i=0;i<720;i++){
+ let r=46*sqrt(i/720),p=i*2.39996+R,x=r*cos(p),y=r*sin(p),[u,v]=project(x,y,26+sqrt(2200-r*r)*.64);
+ if(i>=664)disc.push([p%(2*PI),u,v]);m.fillStyle='rgb('+(151-1.6*(x+y)+54*sin(i*7)+30*cos(r*.33))+',255,0)';m.fillRect(u-2.3,v-2.3,4.6,4.6)
+ }
+ return [edges,disc.sort((a,b)=>a[0]-b[0]).map(p=>p.slice(1))]
+}
+function petalPath(points){
+ c.beginPath();c.moveTo(...points[0]);for(let p of points)c.lineTo(...p);c.closePath()
+}
+function falling(t,y){
+ for(let i=0;i<28;i++){
+ let [u,v,w,r]=noise[i],z=.44+.85*r,phase=i*2.7+t*PI/7;
+ c.save();c.translate((u-.5)*W+33*sin(phase*2),((v+t*(1+(w>.8?1:0))/14)%1)*(H+90)-y-45);
+ c.rotate(phase*(i%2?2:-1)+.67*sin(phase*3));c.scale(z,z*(.35+.65*Math.abs(sin(phase*2))));
+ let g=c.createLinearGradient(-5,-7,0,7);g.addColorStop(0,'#e1e6ed');g.addColorStop(.4,'white');g.addColorStop(.7,'#f9fafc');g.addColorStop(1,'#ced4df');
+ c.globalAlpha=.36+.32*r;c.shadowColor='#57607840';c.shadowBlur=6*z;c.shadowOffsetY=3*z;
+ c.beginPath();c.moveTo(-20,1);c.bezierCurveTo(-9,-2,14,-13,19,-4);c.quadraticCurveTo(22,5,11,6);c.quadraticCurveTo(-3,7,-20,1);c.closePath();c.fillStyle=g;c.fill();
+ c.shadowColor='transparent';c.strokeStyle='#a1abbb';c.lineWidth=.85;c.stroke();c.beginPath();c.moveTo(-19,1);c.quadraticCurveTo(-3,0,13,-3);c.strokeStyle='#c9d0dc';c.stroke();c.restore()
+ }
+}
+const lines=`import math
+from time import perf_counter
+WORD = "люблю"
+PETALS = 14
+
+def petal(i, u, v, bloom):
+    phi = 2 * math.pi * i / PETALS
+    length = 181 + 9 * math.cos(5 * i)
+    radius = 23 + length * bloom * u
+    width = math.sin(math.pi * u) ** 0.39
+    curl = 28 * math.sin(math.pi * u)
+    return radius, width, curl
+
+def shade(normal, light=(-0.45, -0.70, 0.55)):
+    diffuse = max(0.0, dot(normal, light))
+    rim = (1 - abs(normal.y)) ** 2 * 0.35
+    return 0.10 + 0.78 * diffuse + rim
+
+def render(screen, t):
+    bloom = ease((t - 0.7) / 3.2)
+    angle = t * 0.24
+    for i in range(PETALS):
+        for u, v in surface():
+            point = petal(i, u, v, bloom)
+            draw(screen, point, WORD)
+
+def dissolve(screen, t):
+    for p in screen.particles:
+        p.x += math.sin(t + p.y) * 0.8
+        p.y -= p.speed
+        p.alpha *= 0.97
+
+def main():
+    start = perf_counter()
+    while running:
+        t = perf_counter() - start
+        render(screen, t)
+        if t > 10:
+            dissolve(screen, t)
+        screen.flip()
+
+main()`.split('\n');
+function panel(t){
+ c.save();c.translate((W-512)/2,H-232);c.beginPath();c.roundRect(16,0,480,224,16);c.fillStyle='#0d0d15';c.fill();c.strokeStyle='#ffffff0b';c.stroke();c.clip();
+ c.font='13px DejaVu Sans Mono,monospace';c.fillStyle='#777483';c.fillText('bloom.py — main()',91,30);c.font='22px sans-serif';c.fillText('×',458,32);
+ ['#ff5154','#fbb12c','#26c557'].forEach((col,i)=>{c.fillStyle=col;c.beginPath();c.arc(35+i*18,25,5.3,0,7);c.fill()});
+ c.beginPath();c.rect(16,50,480,174);c.clip();c.font='13px DejaVu Sans Mono,monospace';
+ let offset=t*2.55;
+ for(let i=Math.floor(offset);i<Math.min(lines.length,offset+10);i++){
+ let y=66+(i-offset)*21,x=54;
+ if(i===Math.floor(offset)+4){c.fillStyle='#171723';c.fillRect(16,y-15,480,20)}
+ c.fillStyle='#40404d';c.fillText(String(i+1).padStart(2),26,y);
+ for(let token of lines[i].split(/(\b(?:import|from|def|return|for|in|while|if)\b|[0-9.]+|".*?"|\w+(?=\())/)){
+ c.fillStyle=/^"/.test(token)?'#aac8a6':/^\d/.test(token)?'#d8a17b':/^(def|import|return|for|in|while|if|from)$/.test(token)?'#dc7899':/^\w+$/.test(token)?'#9ab8e1':'#bbbaca';c.fillText(token,x,y);x+=token.length*7.83
+ }
+ }
+ c.restore()
+}
+function draw(t){
+ let b=fade((t-.52)/2.65),e=fade((t-9.7)/3.4),y=hide?H/2:Y;
+ c.fillStyle='#fff';c.fillRect(0,0,W,H);c.save();c.translate(W/2,y);falling(t,y);
+ if(b>0&&e<1){
+ let [edges,disc]=flower(Math.min(t,10.3),b);
+ c.scale(b,b);c.globalAlpha=1-fade(e/.72);
+ c.shadowColor='#45527043';c.shadowBlur=19;c.shadowOffsetY=7;
+ for(let edge of edges){
+ petalPath(edge);c.fillStyle='white';c.fill();c.strokeStyle='#9da7b7';c.lineWidth=1.1;c.stroke()
+ }
+ c.shadowBlur=9;c.shadowOffsetY=3;petalPath(disc);
+ let g=c.createRadialGradient(disc[0][0]-57,disc[0][1]-14,2,disc[0][0]-46,disc[0][1],55);
+ g.addColorStop(0,'#fff094');g.addColorStop(.65,'#ffcb36');g.addColorStop(1,'#e58e12');c.fillStyle=g;c.fill();c.shadowColor='transparent';
+ let data=m.getImageData(0,0,180,120).data;
+ for(let i=0;i<21600;i++){
+ let alpha=data[i*4+3];if(!alpha)continue;
+ let [u,v,w,r]=noise[i],x=i%180*520/180-260,h=(i/180|0)*520/120-260;
+ let d=fade((e-.32+.15*x/200+.17*u)/.66);
+ if(d>=1)continue;
+ let l=Math.min(31,Math.max(0,Math.floor(data[4*i]/8+8*(v-.5))))+(data[4*i+1]>100?32:0);
+ c.globalAlpha=alpha/255*(.72+.28*w)*(1-d)*(l>=32||d>.018?1:.76);
+ if(d>.018){c.fillStyle=l>=32?'#df9e16':v>.5?'#8a95ac':'#596577';c.fillRect(x+d*(240*r-55+60*sin(5*d+17*w)),h+d*(260*w-235+42*cos(7*d+u*15)),1.45-d,1.45-d)}
+ else c.drawImage(a.canvas,((i%180+(i/180|0)*2)%6)*16,l*20,16,20,x,h,3.7,5.25)
+ }
+ }
+ c.restore();c.font='21px DejaVu Sans,system-ui';c.fillStyle='#545967';c.textAlign='center';c.fillText('для тебя:'.slice(0,Math.floor(t*9))+(t%1<.68?'│':''),W/2,Math.max(52,H*.057));c.textAlign='left';if(!hide)panel(t)
+}
+cv.onpointerdown=ev=>{let x=ev.clientX/S,y=ev.clientY/S;if(x>W/2+187&&y>H-232&&y<H-182){hide=!hide;return}cv.setPointerCapture(ev.pointerId);held=[x,angle]};
+cv.onpointermove=ev=>{if(held)angle=held[1]+(ev.clientX/S-held[0])*.009};
+cv.onpointerup=ev=>{if(held&&Math.abs(ev.clientX/S-held[0])<6){let now=performance.now();start=now-((now-start)%14000<9700?9700:0)}held=null};
+cv.onpointercancel=()=>held=null;
+function run(now){draw(((now-start)/1000)%14);requestAnimationFrame(run)}
+requestAnimationFrame(run)
+</script></html>
