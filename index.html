@@ -6,8 +6,8 @@
 addEventListener("DOMContentLoaded",()=>{const app=window.Telegram?.WebApp;if(app){app.ready();app.expand()}});
 const cv=document.querySelector('canvas'),c=cv.getContext('2d',{alpha:false}),{sin,cos,PI,pow,sqrt}=Math;
 function layer(w,h){let a=document.createElement('canvas');a.width=w;a.height=h;return a.getContext('2d',{willReadFrequently:true})}
-let quality=2,H,W,Y,S,hide=false,start=performance.now(),angle=0,held=null;
-function size(){S=Math.min(innerWidth/512,innerHeight/800);W=innerWidth/S;H=innerHeight/S;Y=H*.39;let k=Math.min(quality,devicePixelRatio*S,1800/H,Math.sqrt(1800000/(W*H)));cv.width=Math.round(W*k);cv.height=Math.round(H*k);c.setTransform(k,0,0,k,0,0)}
+let quality=1.8,H,W,Y,S,hide=false,start=performance.now(),angle=0,held=null;
+function size(){if(!innerWidth||!innerHeight)return;S=Math.min(innerWidth/512,innerHeight/800);W=innerWidth/S;H=innerHeight/S;Y=H*.39;let k=Math.min(quality,devicePixelRatio*S,1800/H,Math.sqrt(1800000/(W*H)));cv.width=Math.round(W*k);cv.height=Math.round(H*k);c.setTransform(k,0,0,k,0,0)}
 size();onresize=size;
 const fade=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x)};
 // Tile the lettering once, in screen coordinates so the words stay upright.
@@ -19,11 +19,16 @@ function lettering(gold){
   tile.globalAlpha=.54+.22*Math.sin(j*3+i*2);
   tile.fillText('люблю·',36*i+(j%3)*12,9*j,35);
  }
- const p=c.createPattern(tile.canvas,'repeat');
- if(p.setTransform)p.setTransform({a:.5,b:0,c:0,d:.5,e:0,f:0});
- return p
+ // Use a finite texture. A repeating pattern at near-zero scale can
+ // require a huge number of tiles during the first frames of the bloom.
+ const n=gold?324:1080, texture=layer(n,n);
+ for(let y=0;y<n;y+=108)for(let x=0;x<n;x+=216)texture.drawImage(tile.canvas,x,y);
+ return texture.canvas
 }
 const letters=lettering(false),goldLetters=lettering(true);
+function overlay(texture,width){
+ c.save();c.clip();c.drawImage(texture,-width/2,-width/2,width,width);c.restore()
+}
 let seed=31;function rand(){seed=seed*16807%2147483647;return seed/2147483647}
 const noise=Array.from({length:1800},()=>[rand(),rand(),rand(),rand()]);
 function flower(t,b){
@@ -55,7 +60,7 @@ function flower(t,b){
  return [edges,disc]
 }
 function petalPath(points){
- c.beginPath();c.moveTo(...points[0]);for(let p of points)c.lineTo(...p);c.closePath()
+ c.moveTo(...points[0]);for(let p of points)c.lineTo(...p);c.closePath()
 }
 let singlePetal=(()=>{
  const c=layer(180,96);c.setTransform(3,0,0,3,90,48);
@@ -129,12 +134,8 @@ let codeText=(()=>{
  }
 return c.canvas
 })();
-if(typeof createImageBitmap==="function"){
- createImageBitmap(singlePetal).then(img=>singlePetal=img).catch(()=>{});
- createImageBitmap(codeText).then(img=>codeText=img).catch(()=>{});
-}
 function panel(t){
- c.save();c.translate((W-512)/2,H-232);c.beginPath();c.roundRect(16,0,480,224,16);c.fillStyle='#0d0d15';c.fill();c.strokeStyle='#ffffff0b';c.stroke();c.clip();
+ c.save();c.translate((W-512)/2,H-232);c.beginPath();if(c.roundRect)c.roundRect(16,0,480,224,16);else c.rect(16,0,480,224);c.fillStyle='#0d0d15';c.fill();c.strokeStyle='#ffffff0b';c.stroke();c.clip();
  c.font='13px DejaVu Sans Mono,monospace';c.fillStyle='#777483';c.fillText('bloom.py — main()',91,30);c.font='22px sans-serif';c.fillText('×',458,32);
  ['#ff5154','#fbb12c','#26c557'].forEach((col,i)=>{c.fillStyle=col;c.beginPath();c.arc(35+i*18,25,5.3,0,7);c.fill()});
  c.beginPath();c.rect(16,50,480,174);c.clip();c.font='13px DejaVu Sans Mono,monospace';
@@ -146,7 +147,7 @@ function panel(t){
 function draw(t){
  let b=fade((t-.52)/2.65),e=fade((t-9.7)/3.4),y=hide?H/2:Y;
  c.fillStyle='#fff';c.fillRect(0,0,W,H);c.save();c.translate(W/2,y);falling(t,y);
- if(b>0&&e<1){
+ if(b>.035&&e<1){
  let [edges,disc]=flower(Math.min(t,10.3),b);
  c.scale(b,b);c.globalAlpha=1-fade(e/.72);
  const opacity=1-fade(e/.8);
@@ -156,15 +157,20 @@ function draw(t){
  const dx=(ty-y0)*.15,dy=(x-tx)*.15,cx=x*.32+tx*.68,cy=y0*.32+ty*.68;
  const fill=c.createLinearGradient(cx-dx,cy-dy,cx+dx,cy+dy);
  fill.addColorStop(0,'#e1e6ed');fill.addColorStop(.28,'#fff');fill.addColorStop(.62,'#f9fafc');fill.addColorStop(1,'#e2e8ef');
- petalPath(edge);c.globalAlpha=opacity;c.fillStyle=fill;c.fill();
+ c.beginPath();petalPath(edge);c.globalAlpha=opacity;c.fillStyle=fill;c.fill();
  c.strokeStyle='#9da7b7';c.lineWidth=1.1;c.stroke();
- c.fillStyle=letters;c.fill()
  }
- c.globalAlpha=opacity;petalPath(disc);
+ if(!basic && b>.22){
+   c.globalAlpha=opacity*fade((b-.22)/.24);
+   c.beginPath();
+   for(const edge of edges)petalPath(edge);
+   overlay(letters,540)
+ }
+ c.globalAlpha=opacity;c.beginPath();petalPath(disc);
  const cx=(disc[0][0]+disc[24][0])/2,cy=(disc[0][1]+disc[24][1])/2;
  const g=c.createRadialGradient(cx-12,cy-14,2,cx,cy,53);
  g.addColorStop(0,'#fff094');g.addColorStop(.65,'#ffcb36');g.addColorStop(1,'#e58e12');c.fillStyle=g;c.fill();
- c.fillStyle=goldLetters;c.fill()
+ if(!basic && b>.22)overlay(goldLetters,162)
  }
  if(e>0){
  for(let i=0;i<noise.length;i++){
@@ -185,8 +191,9 @@ cv.onpointerdown=ev=>{let x=ev.clientX/S,y=ev.clientY/S;if(x>W/2+187&&y>H-232&&y
 cv.onpointermove=ev=>{if(held)angle=held[1]+(ev.clientX/S-held[0])*.009};
 cv.onpointerup=ev=>{if(held&&Math.abs(ev.clientX/S-held[0])<6){let now=performance.now();start=now-((now-start)%14000<9700?9700:0)}held=null};
 cv.onpointercancel=()=>held=null;
-let last=-100,slow=0;
+let last=-100,slow=0,basic=false,frame;
 function run(now){
+ frame=requestAnimationFrame(run);
  if(!document.hidden && now-last>=15){
    const dt=now-last;
    if(dt>37 && dt<200)slow++;
@@ -195,10 +202,29 @@ function run(now){
      quality=quality>1.6?1.55:1.25;
      slow=0;size()
    }
-   draw(Math.max(0,now-start)/1000%14);
+   if(!S)size();
+   if(!S)return;
+   try{draw(Math.max(0,now-start)/1000%14)}
+   catch(error){
+     console.warn("Rendering fallback",error);
+     basic=true;quality=1.25;size()
+   }
    last=now
  }
- requestAnimationFrame(run)
 }
-requestAnimationFrame(run)
+function resume(){
+ if(document.hidden)return;
+ cancelAnimationFrame(frame);
+ last=-100;size();frame=requestAnimationFrame(run)
+}
+addEventListener('pageshow',resume);
+addEventListener('visibilitychange',resume);
+cv.addEventListener('contextrestored',resume);
+frame=requestAnimationFrame(run);
+setInterval(()=>{
+ if(!document.hidden && performance.now()-last>800){
+   cancelAnimationFrame(frame);
+   run(performance.now())
+ }
+},550)
 </script></html>
